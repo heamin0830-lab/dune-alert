@@ -1,0 +1,44 @@
+name: cgv-diag
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 서버 위치
+        run: |
+          curl -s https://ipinfo.io/json | grep -E '"(ip|country|org)"' || true
+      - name: 1) 지금 코드 방식(파이썬)
+        run: |
+          python3 - <<'PY'
+          import http.client
+          h={"accept":"application/json","accept-encoding":"gzip","accept-language":"ko-KR",
+             "referer":"https://cgv.co.kr/cnm/movieBook/cinema",
+             "user-agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"}
+          c=http.client.HTTPSConnection("cgv.co.kr",timeout=20)
+          c.request("GET","/api/v1/booking/searchMovScnInfo?coCd=A420&siteNo=0013&scnYmd=20261209&rtctlScopCd=01",headers=h)
+          r=c.getresponse(); b=r.read()
+          print("python:", r.status, r.getheader("server"), r.getheader("cf-mitigated"), b[:200])
+          PY
+      - name: 2) curl
+        run: |
+          curl -s -o /tmp/o -w "curl: %{http_code}\n" -H "accept: application/json" -H "referer: https://cgv.co.kr/cnm/movieBook/cinema" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" "https://cgv.co.kr/api/v1/booking/searchMovScnInfo?coCd=A420&siteNo=0013&scnYmd=20261209&rtctlScopCd=01"; head -c 200 /tmp/o; echo
+      - name: 3) 크롬 흉내(curl_cffi)
+        run: |
+          pip install -q curl_cffi
+          python3 - <<'PY'
+          from curl_cffi import requests
+          for imp in ("chrome","safari_ios"):
+              try:
+                  r=requests.get("https://cgv.co.kr/api/v1/booking/searchMovScnInfo?coCd=A420&siteNo=0013&scnYmd=20261209&rtctlScopCd=01",
+                      headers={"accept":"application/json","referer":"https://cgv.co.kr/cnm/movieBook/cinema"},impersonate=imp,timeout=20)
+                  print(imp, r.status_code, r.text[:150])
+              except Exception as e:
+                  print(imp, "error", e)
+          PY
+      - name: 4) CGV 첫 화면
+        run: |
+          curl -s -o /dev/null -w "home: %{http_code}\n" -A "Mozilla/5.0" https://cgv.co.kr/
