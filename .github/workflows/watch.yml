@@ -1,0 +1,60 @@
+name: dune2-yongsan-imax
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # 10분마다 깨우지만, 한 번 실행되면 50분 동안 40초 간격으로 확인
+  workflow_dispatch:
+    inputs:
+      test:
+        description: '테스트 알림만 보내기'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+# 실행이 겹치지 않게 한 줄로 세운다 (앞 실행이 끝나면 대기 중인 다음 실행이 바로 시작)
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 감시 기간 확인 (12/15 지나면 자동 종료)
+        id: guard
+        run: |
+          if [ "$(TZ=Asia/Seoul date +%Y%m%d)" -gt 20261215 ]; then echo "stop=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: 테스트 알림
+        if: ${{ inputs.test }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 watch.py --test
+
+      - name: 듄2 회차 감시
+        if: ${{ !inputs.test && steps.guard.outputs.stop != '1' }}
+        env:
+          TZ: Asia/Seoul
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 watch.py
+
+      - name: 본 회차 저장
+        if: ${{ always() && !inputs.test }}
+        run: |
+          git config user.name  'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add state.json 2>/dev/null || exit 0
+          if git diff --staged --quiet; then echo "변동 없음"; exit 0; fi
+          git commit -m "state $(date -u +%FT%TZ)"
+          git pull --rebase --autostash && git push
