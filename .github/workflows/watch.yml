@@ -43,6 +43,7 @@ jobs:
         if: ${{ !inputs.test && steps.guard.outputs.stop != '1' }}
         env:
           TZ: Asia/Seoul
+          WATCH_DATES: 20261209,20261210,20261213,20261214,20261215
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
